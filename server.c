@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>  
+#include <strings.h>   // for strcasecmp(), strncasecmp()
 #include <unistd.h>
 #include <errno.h>
 #include <signal.h>
@@ -136,7 +136,7 @@ int user_add(const char *username, const char *password) {
         return 0;
     }
     sqlite3_bind_text(stmt, 1, username, -1, SQLITE_STATIC);
-    sqlite3_bind_text(stmt, 2, password, -1, SQLITE_STATIC); 
+    sqlite3_bind_text(stmt, 2, password, -1, SQLITE_STATIC); // store plaintext for demo; hash in prod
     int rc = sqlite3_step(stmt);
     sqlite3_finalize(stmt);
     pthread_mutex_unlock(&db_mutex);
@@ -147,7 +147,7 @@ int user_add(const char *username, const char *password) {
     u->username = strdup(username);
     u->password = strdup(password);
     u->used_bytes = 0;
-    u->quota_bytes = 10 * 1024 * 1024;
+    u->quota_bytes = 10 * 1024 * 1024; // 10 MB quota
     pthread_mutex_init(&u->lock, NULL);
 
     pthread_mutex_lock(&users_mutex);
@@ -172,7 +172,7 @@ int user_auth(const char *username, const char *password) {
         sqlite3_bind_text(stmt, 1, username, -1, SQLITE_STATIC);
         if (sqlite3_step(stmt) == SQLITE_ROW) {
             const unsigned char *pw = sqlite3_column_text(stmt, 0);
-            if (pw && strcmp((const char*)pw, password) == 0) ok = 1; 
+            if (pw && strcmp((const char*)pw, password) == 0) ok = 1; // demo: plain-check
         }
         sqlite3_finalize(stmt);
     }
@@ -228,7 +228,7 @@ void db_log_login(const char *username, const char *ip) {
 
 typedef struct client_session {
     int fd;
-    char *response; 
+    char *response; /* single response buffer (signal-based). could be queue expansion */
     pthread_mutex_t mutex;
     pthread_cond_t cond;
     struct client_session *next;
@@ -292,7 +292,7 @@ void send_response_to_client(int fd, const char *msg) {
         return;
     }
     pthread_mutex_lock(&s->mutex);
-    if (s->response) free(s->response);
+    if (s->response) free(s->response); // replace previous if any
     s->response = strdup(msg);
     pthread_cond_signal(&s->cond);
     pthread_mutex_unlock(&s->mutex);
@@ -458,8 +458,13 @@ void do_upload(task_t *t) {
 }
 
 void do_download(task_t *t) {
-    char path[512];
-    snprintf(path, sizeof(path), "%s/%s/%s", STORE_DIR, t->username, t->filename);
+    char path[512] = {0};
+    if (t->username[0] == '\0' || t->filename[0] == '\0') {
+        send_line_direct(t->client_fd, "ERROR: Missing username or filename");
+        return;
+    }
+    snprintf(path, sizeof(path)-1, "%s/%s/%s", STORE_DIR, t->username, t->filename);
+    path[sizeof(path)-1] = '\0';
     FILE *f = fopen(path, "r");
     if (!f) { send_line_direct(t->client_fd, "DOWNLOAD_FAIL"); return; }
 
@@ -471,8 +476,13 @@ void do_download(task_t *t) {
 }
 
 void do_list(task_t *t) {
-    char path[512];
-    snprintf(path, sizeof(path), "%s/%s", STORE_DIR, t->username);
+    char path[512] = {0};
+    if (t->username[0] == '\0') {
+        send_line_direct(t->client_fd, "ERROR: Missing username");
+        return;
+    }
+    snprintf(path, sizeof(path)-1, "%s/%s", STORE_DIR, t->username);
+    path[sizeof(path)-1] = '\0';
     char cmd[1024];
     snprintf(cmd, sizeof(cmd), "ls -1 %s 2>/dev/null", path);
     FILE *fp = popen(cmd, "r");
@@ -485,13 +495,17 @@ void do_list(task_t *t) {
     send_line_direct(t->client_fd, "END_LIST");
 }
 
-
 void do_delete(task_t *t) {
     user_t *u = find_user(t->username);
     if (!u) { send_response_to_client(t->client_fd, "USER_NOT_FOUND"); return; }
 
-    char path[512];
-    snprintf(path, sizeof(path), "%s/%s/%s", STORE_DIR, t->username, t->filename);
+    char path[512] = {0};
+    if (t->username[0] == '\0' || t->filename[0] == '\0') {
+        send_response_to_client(t->client_fd, "ERROR: Missing username or filename");
+        return;
+    }
+    snprintf(path, sizeof(path)-1, "%s/%s/%s", STORE_DIR, t->username, t->filename);
+    path[sizeof(path)-1] = '\0';
 
     struct stat st;
     if (stat(path, &st) == 0) {
@@ -507,8 +521,6 @@ void do_delete(task_t *t) {
     else
         send_response_to_client(t->client_fd, "DELETE_FAIL");
 }
-
-
 
 void *worker_fn(void *arg) {
     (void)arg;
@@ -631,8 +643,13 @@ void handle_client(int fd) {
             user_t *u = find_user(username);
             if (!u) { send_line(fd, "USER_NOT_FOUND"); continue; }
 
-            char path[512];
-            snprintf(path, sizeof(path), "%s/%s/%s", STORE_DIR, username, arg);
+            char path[512] = {0};
+            if (username[0] == '\0' || arg[0] == '\0') {
+                send_line(fd, "ERROR: Missing username or filename");
+                continue;
+            }
+            snprintf(path, sizeof(path)-1, "%s/%s/%s", STORE_DIR, username, arg);
+            path[sizeof(path)-1] = '\0';
             FILE *f = fopen(path, "w");
             if (!f) { send_line(fd, "UPLOAD_FAIL"); continue; }
 
