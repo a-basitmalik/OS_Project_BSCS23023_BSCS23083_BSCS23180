@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>   // for strcasecmp(), strncasecmp()
+#include <strings.h>  
 #include <unistd.h>
 #include <errno.h>
 #include <signal.h>
@@ -136,7 +136,7 @@ int user_add(const char *username, const char *password) {
         return 0;
     }
     sqlite3_bind_text(stmt, 1, username, -1, SQLITE_STATIC);
-    sqlite3_bind_text(stmt, 2, password, -1, SQLITE_STATIC); // store plaintext for demo; hash in prod
+    sqlite3_bind_text(stmt, 2, password, -1, SQLITE_STATIC); 
     int rc = sqlite3_step(stmt);
     sqlite3_finalize(stmt);
     pthread_mutex_unlock(&db_mutex);
@@ -147,7 +147,7 @@ int user_add(const char *username, const char *password) {
     u->username = strdup(username);
     u->password = strdup(password);
     u->used_bytes = 0;
-    u->quota_bytes = 10 * 1024 * 1024; // 10 MB quota
+    u->quota_bytes = 10 * 1024 * 1024;
     pthread_mutex_init(&u->lock, NULL);
 
     pthread_mutex_lock(&users_mutex);
@@ -172,7 +172,7 @@ int user_auth(const char *username, const char *password) {
         sqlite3_bind_text(stmt, 1, username, -1, SQLITE_STATIC);
         if (sqlite3_step(stmt) == SQLITE_ROW) {
             const unsigned char *pw = sqlite3_column_text(stmt, 0);
-            if (pw && strcmp((const char*)pw, password) == 0) ok = 1; // demo: plain-check
+            if (pw && strcmp((const char*)pw, password) == 0) ok = 1; 
         }
         sqlite3_finalize(stmt);
     }
@@ -228,7 +228,7 @@ void db_log_login(const char *username, const char *ip) {
 
 typedef struct client_session {
     int fd;
-    char *response; /* single response buffer (signal-based). could be queue expansion */
+    char *response; 
     pthread_mutex_t mutex;
     pthread_cond_t cond;
     struct client_session *next;
@@ -292,7 +292,7 @@ void send_response_to_client(int fd, const char *msg) {
         return;
     }
     pthread_mutex_lock(&s->mutex);
-    if (s->response) free(s->response); // replace previous if any
+    if (s->response) free(s->response);
     s->response = strdup(msg);
     pthread_cond_signal(&s->cond);
     pthread_mutex_unlock(&s->mutex);
